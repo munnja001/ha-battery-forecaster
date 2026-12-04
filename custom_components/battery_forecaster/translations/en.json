@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Battery Forecaster — Entities",
+        "description": "Select your Home Assistant entities. Only Battery SoC and Weather are required; solar, EV, target, and DC energy sensors are optional.",
+        "data": {
+          "name": "Device / Battery Name",
+          "battery_soc_entity": "Battery State of Charge (%) Sensor",
+          "weather_entity": "Hourly Weather Entity",
+          "solar_remaining_entity": "Remaining Solar Forecast Today (kWh) Sensor (optional)",
+          "target_soc_entity": "Overnight Target SoC (%) Entity for Morning Preview (optional)",
+          "ev_status_entity": "EV Charger Status Sensor (optional)",
+          "ev_amps_entity": "EV Charger Max Amps Entity (optional)",
+          "ev_energy_entity": "EV Charger Energy Today (kWh) Sensor (optional)",
+          "dc_energy_entity": "Hardware DC Energy-to-Battery Today (kWh) Sensor (optional)"
+        }
+      },
+      "model": {
+        "title": "Battery Forecaster — Model & Seasonal Settings",
+        "description": "Configure your home load curve, temperature sensitivity, EV allowance, and optional date-bounded seasonal load.",
+        "data": {
+          "default_capacity_kwh": "Default Usable Capacity (kWh)",
+          "inverter_efficiency": "Inverter / Round-Trip Efficiency (0.70–1.00)",
+          "base_load_pct": "Mild-Weather Base Daytime Load (% SoC)",
+          "weekend_offset_pct": "Weekend Load Offset (% SoC)",
+          "heat_deadband_f": "Heating Deadband (°F)",
+          "cool_deadband_f": "Cooling Deadband (°F)",
+          "heat_slope_pct_per_f": "Heating Slope (% SoC per °F below deadband)",
+          "cool_slope_pct_per_f": "Cooling Slope (% SoC per °F above deadband)",
+          "hourly_weights": "Hourly Load Weights (comma-separated, day start → day end)",
+          "preview_start_hour": "Morning Preview Start Hour (0–12)",
+          "day_start_hour": "Daytime Discharge Start Hour (e.g. 9)",
+          "day_end_hour": "Off-Peak / End-of-Day Hour (e.g. 21)",
+          "ev_standby_pct": "EV Standby Allowance (% SoC)",
+          "ev_charging_pct": "EV Active Charging Allowance (% SoC)",
+          "ev_fade_start_hour": "EV Standby Fade Start Hour (e.g. 12.0)",
+          "ev_fade_end_hour": "EV Standby Fade End Hour (e.g. 16.5)",
+          "ev_min_amps": "EV Minimum Enabled Amps",
+          "ev_done_kwh": "Daytime EV Completed Threshold (kWh)",
+          "seasonal_enabled": "Enable Temporary Seasonal Load (e.g. Holiday Lights)",
+          "seasonal_start_date": "Seasonal Load Start Date (YYYY-MM-DD)",
+          "seasonal_end_date": "Seasonal Load End Date (YYYY-MM-DD)",
+          "seasonal_watts": "Seasonal Load Power (W)",
+          "seasonal_start_hour": "Seasonal Load Daily Start Hour (decimal, e.g. 17.33)",
+          "capacity_snapshot_time": "Overnight Capacity Snapshot Time",
+          "capacity_measure_time": "Morning Capacity Measure Time",
+          "capacity_min_delta_soc": "Minimum ΔSoC (%) for Capacity Measurement",
+          "capacity_min_kwh": "Capacity Sanity Floor (kWh)",
+          "capacity_max_kwh": "Capacity Sanity Ceiling (kWh)"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Battery Forecaster — Tuning & Seasonal Settings",
+        "description": "Update model parameters, hourly load curve, EV allowance, or temporary seasonal load. Changes apply immediately.",
+        "data": {
+          "default_capacity_kwh": "Default Usable Capacity (kWh)",
+          "inverter_efficiency": "Inverter / Round-Trip Efficiency (0.70–1.00)",
+          "base_load_pct": "Mild-Weather Base Daytime Load (% SoC)",
+          "weekend_offset_pct": "Weekend Load Offset (% SoC)",
+          "heat_deadband_f": "Heating Deadband (°F)",
+          "cool_deadband_f": "Cooling Deadband (°F)",
+          "heat_slope_pct_per_f": "Heating Slope (% SoC per °F below deadband)",
+          "cool_slope_pct_per_f": "Cooling Slope (% SoC per °F above deadband)",
+          "hourly_weights": "Hourly Load Weights (comma-separated, day start → day end)",
+          "preview_start_hour": "Morning Preview Start Hour (0–12)",
+          "day_start_hour": "Daytime Discharge Start Hour (e.g. 9)",
+          "day_end_hour": "Off-Peak / End-of-Day Hour (e.g. 21)",
+          "ev_standby_pct": "EV Standby Allowance (% SoC)",
+          "ev_charging_pct": "EV Active Charging Allowance (% SoC)",
+          "ev_fade_start_hour": "EV Standby Fade Start Hour (e.g. 12.0)",
+          "ev_fade_end_hour": "EV Standby Fade End Hour (e.g. 16.5)",
+          "ev_min_amps": "EV Minimum Enabled Amps",
+          "ev_done_kwh": "Daytime EV Completed Threshold (kWh)",
+          "seasonal_enabled": "Enable Temporary Seasonal Load (e.g. Holiday Lights)",
+          "seasonal_start_date": "Seasonal Load Start Date (YYYY-MM-DD)",
+          "seasonal_end_date": "Seasonal Load End Date (YYYY-MM-DD)",
+          "seasonal_watts": "Seasonal Load Power (W)",
+          "seasonal_start_hour": "Seasonal Load Daily Start Hour (decimal, e.g. 17.33)",
+          "capacity_snapshot_time": "Overnight Capacity Snapshot Time",
+          "capacity_measure_time": "Morning Capacity Measure Time",
+          "capacity_min_delta_soc": "Minimum ΔSoC (%) for Capacity Measurement",
+          "capacity_min_kwh": "Capacity Sanity Floor (kWh)",
+          "capacity_max_kwh": "Capacity Sanity Ceiling (kWh)"
+        }
+      }
+    }
+  }
+}

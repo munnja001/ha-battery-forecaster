@@ -1,0 +1,12 @@
+{
+  "domain": "battery_forecaster",
+  "name": "Battery Forecaster",
+  "codeowners": ["@munnja001"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/munnja001/ha-battery-forecaster",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/munnja001/ha-battery-forecaster/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
