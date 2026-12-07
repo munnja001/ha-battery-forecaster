@@ -47,7 +47,12 @@
           "capacity_measure_time": "Morning Capacity Measure Time",
           "capacity_min_delta_soc": "Minimum ΔSoC (%) for Capacity Measurement",
           "capacity_min_kwh": "Capacity Sanity Floor (kWh)",
-          "capacity_max_kwh": "Capacity Sanity Ceiling (kWh)"
+          "capacity_max_kwh": "Capacity Sanity Ceiling (kWh)",
+          "inverter_dc_power_entity": "Inverter Total DC Power (W) Sensor for V2L/Aux Auto-Detect (optional)",
+          "bms_dc_power_entity": "Battery BMS DC Power (W) Sensor for V2L/Aux Auto-Detect (optional)",
+          "solar_dc_power_entity": "Solar MPPT DC Power (W) Sensor for V2L/Aux Auto-Detect (optional)",
+          "aux_override_entity": "Manual V2L / Skip-Scoring Toggle (optional)",
+          "aux_detect_threshold_watts": "External / V2L Auto-Detect Threshold (W)"
         }
       }
     }
@@ -85,7 +90,12 @@
           "capacity_measure_time": "Morning Capacity Measure Time",
           "capacity_min_delta_soc": "Minimum ΔSoC (%) for Capacity Measurement",
           "capacity_min_kwh": "Capacity Sanity Floor (kWh)",
-          "capacity_max_kwh": "Capacity Sanity Ceiling (kWh)"
+          "capacity_max_kwh": "Capacity Sanity Ceiling (kWh)",
+          "inverter_dc_power_entity": "Inverter Total DC Power (W) Sensor for V2L/Aux Auto-Detect (optional)",
+          "bms_dc_power_entity": "Battery BMS DC Power (W) Sensor for V2L/Aux Auto-Detect (optional)",
+          "solar_dc_power_entity": "Solar MPPT DC Power (W) Sensor for V2L/Aux Auto-Detect (optional)",
+          "aux_override_entity": "Manual V2L / Skip-Scoring Toggle (optional)",
+          "aux_detect_threshold_watts": "External / V2L Auto-Detect Threshold (W)"
         }
       }
     }

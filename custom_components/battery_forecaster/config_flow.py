@@ -11,8 +11,11 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AUX_DETECT_THRESHOLD_WATTS,
+    CONF_AUX_OVERRIDE_ENTITY,
     CONF_BASE_LOAD_PCT,
     CONF_BATTERY_SOC_ENTITY,
+    CONF_BMS_DC_POWER_ENTITY,
     CONF_CAPACITY_MAX_KWH,
     CONF_CAPACITY_MEASURE_TIME,
     CONF_CAPACITY_MIN_DELTA_SOC,
@@ -36,6 +39,7 @@ from .const import (
     CONF_HEAT_DEADBAND_F,
     CONF_HEAT_SLOPE_PCT_PER_F,
     CONF_HOURLY_WEIGHTS,
+    CONF_INVERTER_DC_POWER_ENTITY,
     CONF_INVERTER_EFFICIENCY,
     CONF_NAME,
     CONF_PREVIEW_START_HOUR,
@@ -44,10 +48,12 @@ from .const import (
     CONF_SEASONAL_START_DATE,
     CONF_SEASONAL_START_HOUR,
     CONF_SEASONAL_WATTS,
+    CONF_SOLAR_DC_POWER_ENTITY,
     CONF_SOLAR_REMAINING_ENTITY,
     CONF_TARGET_SOC_ENTITY,
     CONF_WEATHER_ENTITY,
     CONF_WEEKEND_OFFSET_PCT,
+    DEFAULT_AUX_DETECT_THRESHOLD_WATTS,
     DEFAULT_BASE_LOAD_PCT,
     DEFAULT_CAPACITY_KWH,
     DEFAULT_CAPACITY_MAX_KWH,
@@ -263,6 +269,26 @@ def _model_schema(defaults: dict[str, Any]) -> vol.Schema:
                 CONF_CAPACITY_MAX_KWH,
                 default=defaults.get(CONF_CAPACITY_MAX_KWH, DEFAULT_CAPACITY_MAX_KWH),
             ): num(5.0, 250.0, 1.0),
+            vol.Optional(
+                CONF_INVERTER_DC_POWER_ENTITY,
+                description={"suggested_value": defaults.get(CONF_INVERTER_DC_POWER_ENTITY)},
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+            vol.Optional(
+                CONF_BMS_DC_POWER_ENTITY,
+                description={"suggested_value": defaults.get(CONF_BMS_DC_POWER_ENTITY)},
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+            vol.Optional(
+                CONF_SOLAR_DC_POWER_ENTITY,
+                description={"suggested_value": defaults.get(CONF_SOLAR_DC_POWER_ENTITY)},
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+            vol.Optional(
+                CONF_AUX_OVERRIDE_ENTITY,
+                description={"suggested_value": defaults.get(CONF_AUX_OVERRIDE_ENTITY)},
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["input_boolean", "binary_sensor"])),
+            vol.Required(
+                CONF_AUX_DETECT_THRESHOLD_WATTS,
+                default=defaults.get(CONF_AUX_DETECT_THRESHOLD_WATTS, DEFAULT_AUX_DETECT_THRESHOLD_WATTS),
+            ): num(50.0, 3000.0, 50.0),
         }
     )
 

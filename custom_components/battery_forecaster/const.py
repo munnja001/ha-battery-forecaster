@@ -15,6 +15,11 @@ CONF_EV_STATUS_ENTITY = "ev_status_entity"
 CONF_EV_AMPS_ENTITY = "ev_amps_entity"
 CONF_EV_ENERGY_ENTITY = "ev_energy_entity"
 CONF_DC_ENERGY_ENTITY = "dc_energy_entity"
+CONF_INVERTER_DC_POWER_ENTITY = "inverter_dc_power_entity"
+CONF_BMS_DC_POWER_ENTITY = "bms_dc_power_entity"
+CONF_SOLAR_DC_POWER_ENTITY = "solar_dc_power_entity"
+CONF_AUX_OVERRIDE_ENTITY = "aux_override_entity"
+CONF_AUX_DETECT_THRESHOLD_WATTS = "aux_detect_threshold_watts"
 
 # Schedule / window config keys
 CONF_PREVIEW_START_HOUR = "preview_start_hour"
@@ -90,3 +95,4 @@ DEFAULT_SEASONAL_START_HOUR = 18.0
 DEFAULT_CAPACITY_MIN_DELTA_SOC = 40.0
 DEFAULT_CAPACITY_MIN_KWH = 10.0
 DEFAULT_CAPACITY_MAX_KWH = 40.0
+DEFAULT_AUX_DETECT_THRESHOLD_WATTS = 300.0

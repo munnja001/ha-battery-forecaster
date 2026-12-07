@@ -50,6 +50,7 @@ class ModelConfig:
     seasonal_end_date: str = ""
     seasonal_watts: float = 0.0
     seasonal_start_hour: float = 18.0
+    aux_detect_threshold_watts: float = 300.0
     ewma_alpha: float = 0.15
     bias_clamp_pct: float = 15.0
 
@@ -63,19 +64,37 @@ class PredictionResult:
     seasonal_load_pct: float
     remaining_solar_kwh: float
     ev_allowance_pct: float
+    aux_charge_credit_pct: float
     scaled_bias_pct: float
     rem_fraction: float
 
 
 @dataclass(frozen=True)
 class ScoreResult:
-    """Result of nightly EV-adjusted forecast scoring."""
+    """Result of nightly EV-adjusted and aux-adjusted forecast scoring."""
 
     last_noon_error_pct: float
     learned_bias_pct: float
     rolling_mae_pct: float
     days_scored: int
     pm_ev_pct: float
+    pm_aux_pct: float
+
+
+def compute_external_dc_watts(
+    bms_dc_watts: float,
+    inverter_dc_watts: float,
+    solar_dc_watts: float = 0.0,
+    threshold_watts: float = 300.0,
+) -> float:
+    """Detect unmeasured external DC charging power via DC bus balance.
+
+    Uses Kirchhoff's current law on the DC bus:
+        external_dc_watts = bms_dc_watts - inverter_dc_watts - max(0, solar_dc_watts)
+    Returns 0.0 when below threshold_watts to ignore normal sensor jitter.
+    """
+    diff = bms_dc_watts - inverter_dc_watts - max(0.0, solar_dc_watts)
+    return round(diff, 1) if diff >= threshold_watts else 0.0
 
 
 def parse_hourly_weights(raw: str | tuple[float, ...] | list[float], n_hours: int) -> tuple[float, ...]:
@@ -201,6 +220,7 @@ def compute_prediction(
     ev_is_charging: bool = False,
     ev_amps: float | None = None,
     daytime_ev_kwh: float = 0.0,
+    aux_charge_watts: float = 0.0,
 ) -> PredictionResult:
     """Compute the predicted end-of-day battery SoC and breakdown."""
     if hour_float < cfg.preview_start_hour or hour_float >= cfg.day_end_hour:
@@ -210,6 +230,7 @@ def compute_prediction(
             seasonal_load_pct=0.0,
             remaining_solar_kwh=0.0,
             ev_allowance_pct=0.0,
+            aux_charge_credit_pct=0.0,
             scaled_bias_pct=0.0,
             rem_fraction=0.0,
         )
@@ -244,9 +265,15 @@ def compute_prediction(
 
     rem_sol = max(0.0, remaining_solar_kwh)
     solar_credit = (rem_sol / cap) * 100.0
+    hrs_left = max(0.0, cfg.day_end_hour - hour_float)
+    aux_credit = (
+        round(((max(0.0, aux_charge_watts) / 1000.0) * hrs_left / cap) * 100.0, 1)
+        if (not is_preview and aux_charge_watts > 0.0)
+        else 0.0
+    )
     scaled_bias = round(learned_bias_pct * (rem_frac / noon_ref), 1)
 
-    est = start_soc - wx_rem_drop - seasonal_pct - ev_allow + solar_credit + scaled_bias
+    est = start_soc - wx_rem_drop - seasonal_pct - ev_allow + solar_credit + aux_credit + scaled_bias
     clamped = int(round(max(0.0, min(100.0, est))))
     return PredictionResult(
         predicted_soc=clamped,
@@ -254,6 +281,7 @@ def compute_prediction(
         seasonal_load_pct=seasonal_pct,
         remaining_solar_kwh=round(rem_sol, 1),
         ev_allowance_pct=round(ev_allow, 1),
+        aux_charge_credit_pct=aux_credit,
         scaled_bias_pct=scaled_bias,
         rem_fraction=round(rem_frac, 4),
     )
@@ -270,14 +298,16 @@ def score_daily_forecast(
     capacity_kwh: float,
     pm_ev_kwh: float = 0.0,
     ev_allow_12pm: float = 0.0,
+    pm_aux_kwh: float = 0.0,
 ) -> ScoreResult:
-    """Update EWMA bias and rolling MAE at end-of-day with EV-adjusted error."""
+    """Update EWMA bias and rolling MAE at end-of-day with EV & aux DC adjustments."""
     cap = capacity_kwh if capacity_kwh > 0 else cfg.default_capacity_kwh
     eff = max(0.5, cfg.inverter_efficiency)
     pm_ev_pct = ((max(0.0, pm_ev_kwh) / eff) / cap) * 100.0
+    pm_aux_pct = (max(0.0, pm_aux_kwh) / cap) * 100.0
 
     raw_err = actual_eod_soc - pred_12pm
-    adj_err = raw_err + (pm_ev_pct - ev_allow_12pm)
+    adj_err = raw_err + (pm_ev_pct - ev_allow_12pm) - pm_aux_pct
 
     alpha = cfg.ewma_alpha
     new_bias = (1.0 - alpha) * old_bias_pct + alpha * adj_err
@@ -292,6 +322,7 @@ def score_daily_forecast(
         rolling_mae_pct=round(new_mae, 1),
         days_scored=old_days_scored + 1,
         pm_ev_pct=round(pm_ev_pct, 1),
+        pm_aux_pct=round(pm_aux_pct, 1),
     )
 
 

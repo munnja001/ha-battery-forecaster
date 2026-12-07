@@ -20,8 +20,11 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_AUX_DETECT_THRESHOLD_WATTS,
+    CONF_AUX_OVERRIDE_ENTITY,
     CONF_BASE_LOAD_PCT,
     CONF_BATTERY_SOC_ENTITY,
+    CONF_BMS_DC_POWER_ENTITY,
     CONF_CAPACITY_MAX_KWH,
     CONF_CAPACITY_MEASURE_TIME,
     CONF_CAPACITY_MIN_DELTA_SOC,
@@ -45,6 +48,7 @@ from .const import (
     CONF_HEAT_DEADBAND_F,
     CONF_HEAT_SLOPE_PCT_PER_F,
     CONF_HOURLY_WEIGHTS,
+    CONF_INVERTER_DC_POWER_ENTITY,
     CONF_INVERTER_EFFICIENCY,
     CONF_NAME,
     CONF_PREVIEW_START_HOUR,
@@ -53,10 +57,12 @@ from .const import (
     CONF_SEASONAL_START_DATE,
     CONF_SEASONAL_START_HOUR,
     CONF_SEASONAL_WATTS,
+    CONF_SOLAR_DC_POWER_ENTITY,
     CONF_SOLAR_REMAINING_ENTITY,
     CONF_TARGET_SOC_ENTITY,
     CONF_WEATHER_ENTITY,
     CONF_WEEKEND_OFFSET_PCT,
+    DEFAULT_AUX_DETECT_THRESHOLD_WATTS,
     DEFAULT_BASE_LOAD_PCT,
     DEFAULT_CAPACITY_KWH,
     DEFAULT_CAPACITY_MAX_KWH,
@@ -91,6 +97,7 @@ from .const import (
 from .model import (
     ModelConfig,
     compute_dc_capacity_kwh,
+    compute_external_dc_watts,
     compute_prediction,
     parse_hourly_weights,
     score_daily_forecast,
@@ -157,6 +164,9 @@ def _build_model_config(cfg: dict[str, Any]) -> ModelConfig:
         seasonal_end_date=str(cfg.get(CONF_SEASONAL_END_DATE, DEFAULT_SEASONAL_END_DATE) or ""),
         seasonal_watts=float(cfg.get(CONF_SEASONAL_WATTS, DEFAULT_SEASONAL_WATTS)),
         seasonal_start_hour=float(cfg.get(CONF_SEASONAL_START_HOUR, DEFAULT_SEASONAL_START_HOUR)),
+        aux_detect_threshold_watts=float(
+            cfg.get(CONF_AUX_DETECT_THRESHOLD_WATTS, DEFAULT_AUX_DETECT_THRESHOLD_WATTS)
+        ),
     )
 
 
@@ -345,6 +355,12 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
         self._seasonal_load_pct: float = 0.0
         self._remaining_solar_kwh: float = 0.0
         self._ev_allowance_pct: float = 0.0
+        self._aux_charge_credit_pct: float = 0.0
+        self._aux_charge_watts: float = 0.0
+        self._aux_charge_kwh_today: float = 0.0
+        self._aux_charge_kwh_pm: float = 0.0
+        self._manual_override_today: bool = False
+        self._last_scoring_status: str = "pending"
         self._scaled_bias_pct: float = 0.0
 
         self._ev_kwh_9am: float | None = None
@@ -364,19 +380,25 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
             "holiday_lights_pct": self._seasonal_load_pct,
             "remaining_solar_kwh": self._remaining_solar_kwh,
             "ev_allowance_pct": self._ev_allowance_pct,
+            "aux_charge_active": bool(self._aux_charge_watts > 0.0 or self._is_manual_override_on()),
+            "aux_charge_watts": round(self._aux_charge_watts, 0),
+            "aux_charge_kwh_today": round(self._aux_charge_kwh_today, 2),
+            "aux_charge_kwh_pm": round(self._aux_charge_kwh_pm, 2),
+            "aux_charge_credit_pct": self._aux_charge_credit_pct,
             "scaled_bias_pct": self._scaled_bias_pct,
             "ev_kwh_9am": self._ev_kwh_9am,
             "ev_kwh_12pm": self._ev_kwh_12pm,
             "ev_allow_12pm": self._ev_allow_12pm,
             "pred_12pm": self._pred_12pm,
             "last_noon_error_pct": self._last_noon_error_pct,
+            "last_scoring_status": self._last_scoring_status,
             "learned_bias_pct": self._learned_bias_pct,
             "rolling_mae_pct": self._rolling_mae_pct,
             "days_scored": self._days_scored,
         }
 
     async def async_added_to_hass(self) -> None:
-        """Restore self-learning state and schedule 15-min & end-of-day updates."""
+        """Restore self-learning state and schedule 1-min aux, 15-min predict, & EOD score."""
         await super().async_added_to_hass()
         last_state = await self.async_get_last_state()
         last_data = await self.async_get_last_sensor_data()
@@ -394,7 +416,13 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
             self._learned_bias_pct = _to_float(a.get("learned_bias_pct"), 0.0) or 0.0
             self._rolling_mae_pct = _to_float(a.get("rolling_mae_pct"))
             self._days_scored = int(_to_float(a.get("days_scored"), 0) or 0)
+            self._aux_charge_kwh_today = _to_float(a.get("aux_charge_kwh_today"), 0.0) or 0.0
+            self._aux_charge_kwh_pm = _to_float(a.get("aux_charge_kwh_pm"), 0.0) or 0.0
+            self._last_scoring_status = str(a.get("last_scoring_status", "pending"))
 
+        self.async_on_remove(
+            async_track_time_change(self.hass, self._handle_aux_sample, second=30)
+        )
         self.async_on_remove(
             async_track_time_change(self.hass, self._async_predict_tick, minute=[0, 15, 30, 45], second=0)
         )
@@ -409,12 +437,37 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
         )
         await self._async_run_prediction(dt_util.now(), allow_snapshots=False)
 
+    @callback
+    def _handle_aux_sample(self, now: datetime) -> None:
+        """Sample DC bus balance once per minute during daytime to integrate aux/V2L kWh."""
+        local_now = dt_util.as_local(now)
+        if not (self._model.day_start_hour <= local_now.hour < self._model.day_end_hour):
+            self._aux_charge_watts = 0.0
+            return
+
+        if self._is_manual_override_on():
+            self._manual_override_today = True
+
+        aux_w = self._read_external_dc_watts()
+        self._aux_charge_watts = aux_w
+        if aux_w > 0.0:
+            delta_kwh = (aux_w / 1000.0) / 60.0
+            self._aux_charge_kwh_today += delta_kwh
+            if local_now.hour >= 12:
+                self._aux_charge_kwh_pm += delta_kwh
+
     async def _async_predict_tick(self, now: datetime) -> None:
         await self._async_run_prediction(now, allow_snapshots=True)
 
     async def _async_score_tick(self, now: datetime) -> None:
         soc = _to_float(self._state_value(self._cfg.get(CONF_BATTERY_SOC_ENTITY)))
         if soc is None or self._pred_12pm is None:
+            return
+
+        if self._manual_override_today or self._is_manual_override_on():
+            self._last_scoring_status = "skipped_manual_override"
+            self._attr_native_value = int(round(max(0.0, min(100.0, soc))))
+            self.async_write_ha_state()
             return
 
         ev_now = _to_float(self._state_value(self._cfg.get(CONF_EV_ENERGY_ENTITY)), 0.0) or 0.0
@@ -430,11 +483,13 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
             capacity_kwh=self._current_capacity_kwh(),
             pm_ev_kwh=pm_ev_kwh,
             ev_allow_12pm=self._ev_allow_12pm,
+            pm_aux_kwh=self._aux_charge_kwh_pm,
         )
         self._last_noon_error_pct = res.last_noon_error_pct
         self._learned_bias_pct = res.learned_bias_pct
         self._rolling_mae_pct = res.rolling_mae_pct
         self._days_scored = res.days_scored
+        self._last_scoring_status = "scored_with_aux_adjustment" if self._aux_charge_kwh_pm > 0.1 else "scored"
         self._attr_native_value = int(round(max(0.0, min(100.0, soc))))
         self.async_write_ha_state()
 
@@ -451,6 +506,9 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
         ev_now = _to_float(self._state_value(ev_energy_entity), 0.0) or 0.0
 
         if allow_snapshots and local_now.hour == self._model.day_start_hour and local_now.minute == 0:
+            self._aux_charge_kwh_today = 0.0
+            self._aux_charge_kwh_pm = 0.0
+            self._manual_override_today = self._is_manual_override_on()
             if ev_energy_entity:
                 self._ev_kwh_9am = round(ev_now, 2)
 
@@ -469,6 +527,9 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
         ev_amps = _to_float(self._state_value(ev_amps_entity)) if ev_amps_entity else None
         daytime_ev = max(0.0, ev_now - self._ev_kwh_9am) if self._ev_kwh_9am is not None else 0.0
 
+        aux_w = 0.0 if (is_preview or hr >= self._model.day_end_hour) else self._read_external_dc_watts()
+        self._aux_charge_watts = aux_w
+
         result = compute_prediction(
             self._model,
             today_iso=today_iso,
@@ -484,6 +545,7 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
             ev_is_charging=ev_is_charging,
             ev_amps=ev_amps,
             daytime_ev_kwh=daytime_ev,
+            aux_charge_watts=aux_w,
         )
 
         self._attr_native_value = result.predicted_soc
@@ -491,6 +553,7 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
         self._seasonal_load_pct = result.seasonal_load_pct
         self._remaining_solar_kwh = result.remaining_solar_kwh
         self._ev_allowance_pct = result.ev_allowance_pct
+        self._aux_charge_credit_pct = result.aux_charge_credit_pct
         self._scaled_bias_pct = result.scaled_bias_pct
 
         if allow_snapshots and local_now.hour == 12 and local_now.minute == 0:
@@ -500,6 +563,30 @@ class BatteryPredictedEodSocSensor(RestoreSensor):
                 self._ev_kwh_12pm = round(ev_now, 2)
 
         self.async_write_ha_state()
+
+    def _read_external_dc_watts(self) -> float:
+        inv_ent = self._cfg.get(CONF_INVERTER_DC_POWER_ENTITY)
+        bms_ent = self._cfg.get(CONF_BMS_DC_POWER_ENTITY)
+        if not (inv_ent and bms_ent):
+            return 0.0
+        inv_w = _to_float(self._state_value(inv_ent))
+        bms_w = _to_float(self._state_value(bms_ent))
+        if inv_w is None or bms_w is None:
+            return 0.0
+        sol_ent = self._cfg.get(CONF_SOLAR_DC_POWER_ENTITY)
+        sol_w = _to_float(self._state_value(sol_ent), 0.0) if sol_ent else 0.0
+        return compute_external_dc_watts(
+            bms_dc_watts=bms_w,
+            inverter_dc_watts=inv_w,
+            solar_dc_watts=sol_w or 0.0,
+            threshold_watts=self._model.aux_detect_threshold_watts,
+        )
+
+    def _is_manual_override_on(self) -> bool:
+        ent = self._cfg.get(CONF_AUX_OVERRIDE_ENTITY)
+        if not ent:
+            return False
+        return (self._state_value(ent) or "").lower() == "on"
 
     async def _async_get_avg_temp_f(self, today_iso: str, start_hr: int, end_hr: int) -> float:
         weather_entity = self._cfg.get(CONF_WEATHER_ENTITY)

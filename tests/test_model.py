@@ -17,6 +17,7 @@ _SPEC.loader.exec_module(model)
 ModelConfig = model.ModelConfig
 build_remaining_table = model.build_remaining_table
 compute_dc_capacity_kwh = model.compute_dc_capacity_kwh
+compute_external_dc_watts = model.compute_external_dc_watts
 compute_prediction = model.compute_prediction
 interpolate_remaining_fraction = model.interpolate_remaining_fraction
 parse_hourly_weights = model.parse_hourly_weights
@@ -248,6 +249,45 @@ class TestBatteryForecasterModel(unittest.TestCase):
 
         # Too small dSoC -> None
         self.assertIsNone(compute_dc_capacity_kwh(70.0, 95.0, 1.0, 3.7))
+
+    def test_external_dc_v2l_detection_and_scoring(self) -> None:
+        # Active external DC charger (~1500W)
+        self.assertEqual(compute_external_dc_watts(-300.0, -1800.0, 0.0, 300.0), 1500.0)
+        # Normal sunny discharge (cancels out to 0W)
+        self.assertEqual(compute_external_dc_watts(-400.0, -1500.0, 1100.0, 300.0), 0.0)
+        # Overnight inverter charging (cancels out to 0W)
+        self.assertEqual(compute_external_dc_watts(3500.0, 3500.0, 0.0, 300.0), 0.0)
+
+        # Live prediction credits active aux DC watts over remaining hours
+        res = compute_prediction(
+            self.cfg,
+            today_iso="2026-12-15",
+            hour_float=19.0,
+            is_weekend=False,
+            current_soc=25.0,
+            target_soc=95.0,
+            avg_temp_f=68.0,
+            remaining_solar_kwh=0.0,
+            capacity_kwh=20.0,
+            learned_bias_pct=0.0,
+            aux_charge_watts=1500.0,
+        )
+        # 1.5 kW * 2h / 20 kWh = +15.0%
+        self.assertAlmostEqual(res.aux_charge_credit_pct, 15.0, delta=0.1)
+
+        # Nightly scoring strips out injected aux DC kWh so bias isn't fooled
+        scored = score_daily_forecast(
+            self.cfg,
+            actual_eod_soc=30.0,
+            pred_12pm=30.0,
+            old_bias_pct=0.0,
+            old_mae_pct=None,
+            old_days_scored=0,
+            capacity_kwh=20.0,
+            pm_aux_kwh=3.0,  # +15% DC boost
+        )
+        self.assertAlmostEqual(scored.pm_aux_pct, 15.0, delta=0.1)
+        self.assertAlmostEqual(scored.last_noon_error_pct, -15.0, delta=0.1)
 
 
 if __name__ == "__main__":
